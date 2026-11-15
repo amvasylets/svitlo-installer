@@ -257,7 +257,7 @@ public class PingService extends Service {
     private Notification build() {
         Notification.Builder b = Build.VERSION.SDK_INT >= 26 ? new Notification.Builder(this, CH) : new Notification.Builder(this);
         android.content.SharedPreferences sp = Cfg.p(this);
-        String title = "Svitlo Пінг · черга " + Cfg.queue(this) + " (" + Cfg.board(this) + ")";
+        String title = "💡 Світло В Славутичі · черга " + Cfg.queue(this) + " (" + Cfg.board(this) + ")";
         String text;
         if (charging == null) text = "Запуск…";
         else if (!charging) text = "🔌 Не заряджається — пінг не надсилається";

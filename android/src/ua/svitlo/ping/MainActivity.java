@@ -105,7 +105,7 @@ public class MainActivity extends Activity {
         root.setDescendantFocusability(LinearLayout.FOCUS_BEFORE_DESCENDANTS);
         sv.addView(root);
 
-        TextView logo = text(root, "⚡ Svitlo Пінг", 28, ACCENT, true);
+        TextView logo = text(root, "💡 Світло В Славутичі", 26, ACCENT, true);
         logo.setGravity(Gravity.CENTER_HORIZONTAL);
         TextView sub = text(root, "Телефон замість плати: поки він заряджається, щохвилини повідомляє боту, що світло є", 14, MUTED, false);
         sub.setGravity(Gravity.CENTER_HORIZONTAL);
@@ -178,7 +178,7 @@ public class MainActivity extends Activity {
 
         btnToggle = button(root, "", LINE, TEXT);
         btnToggle.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { toggle(); } });
-        TextView ver = text(root, "Svitlo Пінг " + BuildInfo.VERSION + " · Android " + Build.VERSION.RELEASE, 12, 0xFF666666, false);
+        TextView ver = text(root, "💡 Світло В Славутичі · Пінг " + BuildInfo.VERSION + " · Android " + Build.VERSION.RELEASE, 12, 0xFF666666, false);
         ver.setGravity(Gravity.CENTER_HORIZONTAL); ver.setPadding(0, dp(12), 0, 0);
 
         setContentView(sv);
