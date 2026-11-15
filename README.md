@@ -1,4 +1,4 @@
-# Svitlo — веб-інсталятор прошивки для ESP32-C3 SuperMini
+# 💡 Світло В Славутичі — веб-інсталятор прошивки для ESP32-C3 SuperMini
 
 Сторінка, з якої плату можна прошити прямо з браузера (Chrome або Edge на комп'ютері), без Arduino IDE.
 Працює на ESP Web Tools — так само, як інсталятор Світлобота.
@@ -26,5 +26,5 @@
 Налаштування плати (розділ NVS, 0x9000) інсталятор не чіпає, якщо не ставити галочку «Erase device».
 
 ## Вихідний код
-`source/Svitlo_ESP32C3/Svitlo_ESP32C3.ino` — прошивка 2.1 (той самий код, з якого зібрано `firmware/svitlo.bin`).
+`source/Svitlo_ESP32C3/Svitlo_ESP32C3.ino` — прошивка 2.1.1 (той самий код, з якого зібрано `firmware/svitlo.bin`).
 Збірка: Arduino IDE, пакет «esp32 by Espressif» 3.x, плата **ESP32C3 Dev Module**, USB CDC On Boot: **Enabled**, Flash Mode: **DIO**, Partition Scheme: **Default 4MB with spiffs**.

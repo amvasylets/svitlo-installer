@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Svitlo — встановлення прошивки</title>
-<meta name="description" content="Встановлення прошивки Svitlo на плату ESP32-C3 SuperMini прямо з браузера, без Arduino IDE.">
+<title>Світло В Славутичі — встановлення прошивки</title>
+<meta name="description" content="Встановлення прошивки «Світло В Славутичі» на плату ESP32-C3 SuperMini прямо з браузера, без Arduino IDE.">
 <script type="module" src="https://unpkg.com/esp-web-tools@10.4.0/dist/web/install-button.js?module"></script>
 <style>
   :root { --bg:#121212; --card:#1e1e1e; --line:#2a2a2a; --text:#e8e8e8; --muted:#9a9a9a; --accent:#f39c12; --blue:#2980b9; --ok:#2ecc71; --bad:#e74c3c; }
@@ -13,6 +13,7 @@
   .w { max-width:640px; margin:0 auto; padding:24px 16px 48px; }
   .logo { text-align:center; font-size:30px; font-weight:800; letter-spacing:2px; color:var(--accent); margin:8px 0 2px; }
   .logo span { color:#fff; }
+  @media (max-width:480px) { .logo { font-size:22px; letter-spacing:1px; } }
   .sub { text-align:center; color:var(--muted); font-size:14px; margin-bottom:22px; }
   .card { background:var(--card); border-radius:14px; padding:18px; margin-bottom:14px; }
   h2 { font-size:18px; margin:0 0 12px; }
@@ -34,8 +35,8 @@
 </head>
 <body>
 <div class="w">
-  <div class="logo">Svitlo<span>VSlavutychi</span></div>
-  <div class="sub">Встановлення прошивки на плату ESP32-C3 SuperMini · версія <b id="ver">2.1</b></div>
+  <div class="logo">💡 Світло<span> В Славутичі</span></div>
+  <div class="sub">Встановлення прошивки на плату ESP32-C3 SuperMini · версія <b id="ver">2.1.1</b></div>
 
   <div class="card install">
     <esp-web-install-button manifest="manifest.json">
@@ -52,7 +53,7 @@
     <ol>
       <li>Підключіть плату до комп'ютера USB-кабелем. Кабель має передавати дані — не лише заряджати.</li>
       <li>Натисніть <b class="k">⚡ Встановити прошивку</b>. У списку пристроїв оберіть <b class="k">USB JTAG/serial debug unit</b> і натисніть <b class="k">Підключитися</b> (Connect).</li>
-      <li>У вікні, що відкриється, натисніть <b class="k">Install Svitlo</b>.</li>
+      <li>У вікні, що відкриється, натисніть <b class="k">Install Світло В Славутичі</b>.</li>
       <li>Вікно <b class="k">Erase device</b> («стерти плату?»), галочка <b class="k">Erase device</b>:<br>
         • <b>нова плата</b> — поставте галочку;<br>
         • <b>оновлення</b> вже налаштованої плати — <b>не ставте</b>, тоді Wi-Fi, черга й інші налаштування збережуться.</li>
@@ -75,7 +76,7 @@
   <div class="card">
     <h2>🔤 Що означають написи у вікні встановлення</h2>
     <table>
-      <tr><td>Install Svitlo</td><td>встановити прошивку</td></tr>
+      <tr><td>Install Світло В Славутичі</td><td>встановити прошивку</td></tr>
       <tr><td>Erase device</td><td>стерти плату повністю (разом з налаштуваннями)</td></tr>
       <tr><td>Back / Next</td><td>назад / далі</td></tr>
       <tr><td>Confirm Installation → Install</td><td>підтвердити → встановити</td></tr>
@@ -92,7 +93,7 @@
     <a class="dl" href="firmware/svitlo.bin" download>⬇️ Завантажити svitlo.bin</a>
   </div>
 
-  <div class="foot">Svitlo · прошивка для ESP32-C3 SuperMini · інсталятор на основі ESP Web Tools</div>
+  <div class="foot">💡 Світло В Славутичі · прошивка для ESP32-C3 SuperMini · інсталятор на основі ESP Web Tools</div>
 </div>
 <script>
   // якщо бібліотека інсталятора не завантажилась (немає інтернету) — кажемо про це

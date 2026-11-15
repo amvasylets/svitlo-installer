@@ -29,7 +29,7 @@
 #include <esp_system.h>
 #include <time.h>
 
-#define FW_VER         "2.1"
+#define FW_VER         "2.1.1"
 #define AP_NAME        "svitlo-setup"
 #define DEFAULT_SERVER "https://svitlo51.a-m-vasylets.workers.dev"   // адреса вашого сервера Cloudflare
 #define LED_PIN        8        // вбудований синій світлодіод SuperMini (світиться при LOW)
@@ -277,14 +277,14 @@ bool authOk() {
   if (!pw.length()) return true;
   if (apOn && server.client().localIP() == WiFi.softAPIP()) return true;   // через «svitlo-setup» — мережа вже з паролем
   if (server.authenticate("admin", pw.c_str())) return true;
-  server.requestAuthentication(BASIC_AUTH, "Svitlo", "Потрібен пароль (логін: admin)");
+  server.requestAuthentication(BASIC_AUTH, "Svitlo In Slavutych", "Потрібен пароль (логін: admin)");
   return false;
 }
 
 // ---------------- сторінки веб-панелі (HTML + JavaScript) ----------------
 static const char PAGE_MAIN[] PROGMEM =
   "<!DOCTYPE html><html lang=\"uk\"><head><meta charset=\"utf-8\">\n"
-  "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>Svitlo</title><style>\n"
+  "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>Світло В Славутичі</title><style>\n"
   "body{font-family:-apple-system,Segoe UI,Roboto,sans-serif;background:#121212;color:#e8e8e8;margin:0;padding:14px}\n"
   ".w{max-width:440px;margin:auto}.logo{text-align:center;font-size:22px;font-weight:700;color:#f39c12;letter-spacing:2px;margin:6px 0 14px}\n"
   ".logo span{color:#fff}.logo small{display:block;font-size:12px;color:#777;letter-spacing:0;font-weight:400}\n"
@@ -303,7 +303,7 @@ static const char PAGE_MAIN[] PROGMEM =
   ".step{padding:8px 0;font-size:15px}.hide{display:none}.links{display:flex;gap:8px}.links a{flex:1;font-size:13px;padding:10px 4px}\n"
   "pre{white-space:pre-wrap;font-size:12px;color:#7fdb7f;background:#000;padding:8px;border-radius:6px;margin:6px 0 0}\n"
   "</style></head><body><div class=\"w\">\n"
-  "<div class=\"logo\">Svitlo<span>VSlavutychi</span><small id=\"ver\"></small></div>\n"
+  "<div class=\"logo\">💡 Світло<span> В Славутичі</span><small id=\"ver\"></small></div>\n"
   "\n"
   "<div class=\"c hide\" id=\"hello\"><h3>👋 Налаштування за хвилину</h3><div class=\"small\">1. Оберіть свою мережу Wi-Fi і введіть пароль.<br>2. Вкажіть номер черги і яка це плата.<br>3. Натисніть «Зберегти» — плата сама все перевірить.</div></div>\n"
   "\n"
@@ -397,14 +397,14 @@ static const char PAGE_MAIN[] PROGMEM =
 
 static const char PAGE_OTA[] PROGMEM =
   "<!DOCTYPE html><html lang=\"uk\"><head><meta charset=\"utf-8\">\n"
-  "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>Svitlo — оновлення</title><style>\n"
+  "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>Оновлення — Світло В Славутичі</title><style>\n"
   "body{font-family:-apple-system,Segoe UI,Roboto,sans-serif;background:#121212;color:#e8e8e8;margin:0;padding:14px}\n"
   ".w{max-width:440px;margin:auto}.c{background:#1e1e1e;border-radius:12px;padding:14px;margin-bottom:12px}\n"
   ".btn{display:block;width:100%;box-sizing:border-box;padding:13px;margin-top:10px;border:0;border-radius:10px;font-size:16px;font-weight:600;color:#fff;background:#d35400;text-align:center;text-decoration:none}\n"
   ".g{background:#3a3a3a}.small{font-size:13px;color:#8a8a8a;line-height:1.5}input{width:100%;margin:10px 0;color:#ccc}\n"
   ".bar{height:14px;background:#2a2a2a;border-radius:7px;overflow:hidden;margin-top:12px}.bar div{height:100%;width:0;background:#2ecc71;transition:width .2s}\n"
   ".ok{color:#2ecc71}.bad{color:#e74c3c}</style></head><body><div class=\"w\">\n"
-  "<div style=\"text-align:center;font-size:22px;font-weight:700;color:#f39c12;letter-spacing:2px;margin:6px 0 14px\">Svitlo<span style=\"color:#fff\">VSlavutychi</span></div>\n"
+  "<div style=\"text-align:center;font-size:22px;font-weight:700;color:#f39c12;letter-spacing:2px;margin:6px 0 14px\">💡 Світло<span style=\"color:#fff\"> В Славутичі</span></div>\n"
   "<div class=\"c\"><h3 style=\"margin-top:0\">⬆️ Оновлення прошивки по повітрю</h3>\n"
   "<div class=\"small\">1. В Arduino IDE: <b>Скетч → Експортувати скомпільований двійковий файл</b>.<br>2. Оберіть тут файл <b>Svitlo_ESP32C3.ino.bin</b> (не «bootloader» і не «partitions»).<br>3. «Оновити» — плата сама перезапуститься. Налаштування збережуться.</div>\n"
   "<input type=\"file\" id=\"f\" accept=\".bin\"><button class=\"btn\" onclick=\"up()\">⬆️ Оновити</button>\n"
