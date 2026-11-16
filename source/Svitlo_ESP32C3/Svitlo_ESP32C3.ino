@@ -18,6 +18,7 @@
 //  Плата в Arduino IDE: «ESP32C3 Dev Module», USB CDC On Boot: Enabled.
 // ===================================================================
 #include <WiFi.h>
+#include <esp_wifi.h>
 #include <WebServer.h>
 #include <DNSServer.h>
 #include <ESPmDNS.h>
@@ -29,7 +30,7 @@
 #include <esp_system.h>
 #include <time.h>
 
-#define FW_VER         "2.1.1"
+#define FW_VER         "2.1.2"
 #define AP_NAME        "svitlo-setup"
 #define DEFAULT_SERVER "https://svitlo51.a-m-vasylets.workers.dev"   // адреса вашого сервера Cloudflare
 #define LED_PIN        8        // вбудований синій світлодіод SuperMini (світиться при LOW)
@@ -177,19 +178,36 @@ String resetReasonText() {
     default:               return "інше (" + String((int)esp_reset_reason()) + ")";
   }
 }
-void logBootOnce() {                       // запис в історію, коли вже відомий час (NTP)
-  if (bootLogged) return;
+bool addHist(const String &what) {          // рядок в історію (лише коли відомий час); true — записано
   String t = fmtNow();
-  if (!t.length()) return;
-  bootLogged = true;
-  history = t + " — " + bootReason + "\n" + history;
+  if (!t.length()) return false;
+  history = t + " — " + what + "\n" + history;
   int cut = 0, lines = 0;
-  for (size_t i = 0; i < history.length(); i++) if (history[i] == '\n' && ++lines == 8) { cut = i + 1; break; }
+  for (size_t i = 0; i < history.length(); i++) if (history[i] == '\n' && ++lines == 12) { cut = i + 1; break; }
   if (cut) history = history.substring(0, cut);
   prefs.begin("svitlo", false); prefs.putString("hist", history); prefs.end();
+  return true;
+}
+void logBootOnce() {                       // запис про запуск в історію, коли вже відомий час (NTP)
+  if (bootLogged) return;
+  if (addHist(bootReason)) bootLogged = true;
 }
 
 // ---------------- мережа ----------------
+// Чи є Wi-Fi насправді? Бібліотека іноді не оновлює WiFi.status() після короткого розриву: плата знову в мережі
+// (з'єднана з роутером, має адресу, сторінка відкривається через прокинутий порт), а status лишається «не підключено».
+// Тоді стара прошивка переставала пінгувати і через 30 хв перезапускалась. Тепер дивимось на факти.
+unsigned long upChkAt = 0; bool upChk = false;
+bool wifiUp() {
+  if (WiFi.status() == WL_CONNECTED) return true;
+  if (staPaused) return false;
+  unsigned long n = millis();
+  if (n - upChkAt < 1000 && upChkAt) return upChk;           // перевіряємо не частіше разу на секунду
+  upChkAt = n;
+  wifi_ap_record_t ap; IPAddress ip = WiFi.localIP();
+  upChk = ip[0] != 0 && esp_wifi_sta_get_ap_info(&ap) == ESP_OK;
+  return upChk;
+}
 void onWifiEvent(WiFiEvent_t event, WiFiEventInfo_t info) {
   if (event == ARDUINO_EVENT_WIFI_STA_DISCONNECTED && !staPaused) lastReason = info.wifi_sta_disconnected.reason;
 }
@@ -338,7 +356,7 @@ static const char PAGE_MAIN[] PROGMEM =
   "<button class=\"btn\" type=\"submit\">💾 Зберегти</button><div class=\"small bad\" id=\"err\"></div></form>\n"
   "\n"
   "<div id=\"foot\"><div class=\"links\" style=\"margin-top:12px\"><a class=\"btn o\" href=\"/ota\">⬆️ Оновити прошивку</a><a class=\"btn g\" href=\"#\" onclick=\"return act('/reboot','Перезавантажити плату?')\">♻️ Перезапуск</a><a class=\"btn r\" href=\"#\" onclick=\"return act('/reset','Стерти ВСІ налаштування? Плата знову роздаватиме svitlo-setup.')\">🗑 Скинути</a></div>\n"
-  "<div class=\"c\" style=\"margin-top:12px\"><details><summary>📜 Історія перезапусків</summary><pre id=\"hist\"></pre></details></div></div>\n"
+  "<div class=\"c\" style=\"margin-top:12px\"><details><summary>📜 Історія (перезапуски і Wi-Fi)</summary><pre id=\"hist\"></pre></details></div></div>\n"
   "</div><script>\n"
   "let D={},B='esp1',sel='',testing=false,inited=false,fails=0,formOpen=false,scanned=false;\n"
   "const $=i=>document.getElementById(i),show=(i,v)=>$(i).classList.toggle('hide',!v);\n"
@@ -421,7 +439,7 @@ static const char PAGE_OTA[] PROGMEM =
   "</script></body></html>";
 
 String apiJson() {
-  bool conn = WiFi.status() == WL_CONNECTED;
+  bool conn = wifiUp();
   unsigned long now = millis();
   String j; j.reserve(900);
   j += "{\"ver\":\"" FW_VER "\",\"configured\":"; j += (ssid.length() && queue.length()) ? "true" : "false";
@@ -484,7 +502,7 @@ void handleSave() {
   server.send(200, "application/json", "{\"ok\":true}");
   if (hostChanged) { MDNS.end(); MDNS.begin(hostName().c_str()); MDNS.addService("http", "tcp", 80); }
   pingCode = 0; pingMsg = "ще не було"; failStreak = 0;
-  if (wifiChanged || WiFi.status() != WL_CONNECTED) {
+  if (wifiChanged || !wifiUp()) {
     testPhase = 1;
     WiFi.disconnect(); delay(100);
     wasConn = false; lostAt = millis();
@@ -492,7 +510,7 @@ void handleSave() {
   } else { testPhase = 2; nextPing = millis(); }          // Wi-Fi той самий — одразу перевіряємо сервер
   nextExtra = millis() + EXTRA_SHIFT;
 }
-void handlePing()  { if (!authOk()) return; if (WiFi.status() == WL_CONNECTED) { doPing(); doExtra(); } server.send(200, "application/json", apiJson()); }
+void handlePing()  { if (!authOk()) return; if (wifiUp()) { doPing(); doExtra(); } server.send(200, "application/json", apiJson()); }
 void handleReboot(){ if (!authOk()) return; server.send(200, "text/plain", "OK"); restartSoon("перезапуск з веб-панелі", 1500); }
 void handleReset() {
   if (!authOk()) return;
@@ -592,7 +610,7 @@ void loop() {
   server.handleClient();
   if (apOn) dns.processNextRequest();
   unsigned long now = millis();
-  bool conn = WiFi.status() == WL_CONNECTED;
+  bool conn = wifiUp();
   handleLed(now, conn);
   handleButton(now);
   logBootOnce();
@@ -600,8 +618,17 @@ void loop() {
   if (restartAt && (long)(now - restartAt) >= 0) ESP.restart();
   if (otaBusy) return;                                       // під час оновлення — більше нічого
 
+  static unsigned long stuckSince = 0; static bool stuckLogged = false;
+  if (conn && WiFi.status() != WL_CONNECTED) {                // зв'язок є, але бібліотека «забула» — працюємо далі, один раз запишемо
+    if (!stuckSince) stuckSince = now;
+    if (!stuckLogged && now - stuckSince > 60000UL && addHist("Wi-Fi працює, хоча бібліотека показує «немає» — пінги йдуть далі")) stuckLogged = true;
+  } else { stuckSince = 0; stuckLogged = false; }
   if (conn) {
     if (!wasConn) {                                          // щойно підключились
+      if (lostAt && now - lostAt >= 60000UL) {                // розрив був довшим за хвилину — запишемо в історію
+        String why = wifiProblem(); unsigned long m = (now - lostAt) / 60000UL;
+        addHist("не було Wi-Fi " + (m < 60 ? String(m) + " хв" : String(m / 60) + " год " + String(m % 60) + " хв") + (why.length() ? " (" + why + ")" : ""));
+      }
       wasConn = true; upAt = now; lastReason = 0;
       Serial.printf("Wi-Fi OK: %s, IP %s\n", ssid.c_str(), WiFi.localIP().toString().c_str());
       nextPing = now + 1500; nextExtra = now + 1500 + EXTRA_SHIFT;
@@ -615,7 +642,7 @@ void loop() {
   } else {
     if (wasConn) { wasConn = false; lostAt = now; Serial.println("Wi-Fi втрачено"); }
     if (ssid.length() && !apOn && now - lostAt > AP_AFTER) startAp(0);                 // довго немає Wi-Fi — даємо змогу перевірити налаштування
-    if (ssid.length() && now - lostAt > REBOOT_NOWIFI && WiFi.softAPgetStationNum() == 0) restartNow("30 хв без Wi-Fi");
+    if (ssid.length() && now - lostAt > REBOOT_NOWIFI && WiFi.softAPgetStationNum() == 0) { String w = "30 хв без Wi-Fi"; String why = wifiProblem(); if (why.length()) w += " (" + why + ")"; restartNow(w.c_str()); }
     if (apOn && ssid.length() && testPhase != 1) {
       int st = WiFi.softAPgetStationNum();
       if (st > 0) { noClientsSince = 0; if (!staPaused) { staPaused = true; WiFi.setAutoReconnect(false); WiFi.disconnect(); } }
