@@ -136,6 +136,7 @@ kill $SRV2; sleep 1; python3 server.py 8766 > out/server3.log 2>&1 & SRV3=$!
 sleep 2; n0=$(grep -c ' http:' hits.log); kcfg --es extra "''" --ez ping_now true; sleep 10
 check "збій https: ключ і сигнал не йдуть відкритим http" "[ \$(grep -c ' http:' hits.log) -eq $n0 ]"
 kill $SRV3 2>/dev/null; rm -f gate.txt
+if grep -q '^❌' out/results.txt; then { echo "   --- https-сервер:"; grep -vE '^\s' out/server2.log | sort | uniq -c | tail -8; adb logcat -d -s SvitloPing | tail -15; } | cut -c1-220 | tee -a out/results.txt; fi
 
 adb logcat -d > out/logcat.txt 2>/dev/null
 cat out/logcat-mid.txt >> out/logcat-pre.txt

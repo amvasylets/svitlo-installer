@@ -4,7 +4,10 @@ import android.content.Context;
 import android.net.ConnectivityManager;
 import android.net.NetworkInfo;
 import android.os.Build;
+import android.util.Base64;
 
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
@@ -122,10 +125,8 @@ final class Net {
 
             KeyStore ks = KeyStore.getInstance(KeyStore.getDefaultType());
             ks.load(null, null);
-            InputStream in = c.getResources().openRawResource(R.raw.roots);
             int i = 0;
-            for (Certificate cert : CertificateFactory.getInstance("X.509").generateCertificates(in)) ks.setCertificateEntry("root" + (i++), cert);
-            in.close();
+            for (Certificate cert : roots(c)) ks.setCertificateEntry("root" + (i++), cert);
             TrustManagerFactory own = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm());
             own.init(ks);
             X509TrustManager ownTm = firstX509(own.getTrustManagers());
@@ -134,9 +135,26 @@ final class Net {
             ctx.init(null, new TrustManager[]{ new Both(sysTm, ownTm) }, null);
             factory = Build.VERSION.SDK_INT < 21 ? new Tls12(ctx.getSocketFactory()) : ctx.getSocketFactory();
         } catch (Exception e) {
+            android.util.Log.w("SvitloPing", "TLS", e);
             factory = null;   // залишаємо стандартну поведінку системи
         }
         return factory;
+    }
+
+    /** Наші кореневі сертифікати — по одному: Android, читаючи весь файл одразу, мовчки зупиняється на порожньому рядку між ними й бере лише перший. */
+    private static List<Certificate> roots(Context c) throws IOException, CertificateException {
+        ByteArrayOutputStream o = new ByteArrayOutputStream();
+        InputStream in = c.getResources().openRawResource(R.raw.roots);
+        byte[] b = new byte[8192];
+        for (int n; (n = in.read(b)) > 0; ) o.write(b, 0, n);
+        in.close();
+        List<Certificate> l = new ArrayList<>();
+        CertificateFactory cf = CertificateFactory.getInstance("X.509");
+        for (String p : o.toString("US-ASCII").split("-----BEGIN CERTIFICATE-----")) {
+            int e = p.indexOf("-----END CERTIFICATE-----");
+            if (e > 0) l.add(cf.generateCertificate(new ByteArrayInputStream(Base64.decode(p.substring(0, e), Base64.DEFAULT))));
+        }
+        return l;
     }
 
     private static X509TrustManager firstX509(TrustManager[] a) {
