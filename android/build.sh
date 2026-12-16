@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Збирає Svitlo Пінг (APK) інструментами Android SDK, без Gradle.
 # Потрібно: ANDROID_HOME (є на GitHub Actions), JDK 17.
-# Ключ підпису: змінні KS_B64 (keystore у base64) і KS_PASS. Без них — тимчасовий ключ (лише для тесту).
+# Ключ підпису: змінні KS_B64 (keystore у base64) і KS_PASS (секрети ANDROID_KS_B64, ANDROID_KS_PASS).
+# Без них виходить svitlo-ping-TEST.apk з тимчасовим підписом — лише для тестів, людям НЕ давати: поверх старої версії не встановиться.
+# Відбиток постійного підпису — у signer.txt; APK з іншим підписом збірка не випустить.
 set -euo pipefail
 cd "$(dirname "$0")"
 SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
@@ -32,16 +34,21 @@ javac -nowarn -Xlint:-options -encoding UTF-8 -source 1.8 -target 1.8 -bootclass
 "$BT/zipalign" -p -f 4 out/base.apk out/aligned.apk
 
 if [ -n "${KS_B64:-}" ]; then
-  echo "$KS_B64" | base64 -d > out/release.jks; KS=out/release.jks; PASS="$KS_PASS"
+  printf '%s' "$KS_B64" | tr -d '[:space:]' | base64 -d > out/release.jks; KS=out/release.jks; PASS="$(printf '%s' "${KS_PASS:-}" | tr -d '[:space:]')"; OUT=out/svitlo-ping.apk
 else
-  echo "⚠️ Немає ключа підпису — тимчасовий (оновлення поверх не встановиться)"
+  OUT=out/svitlo-ping-TEST.apk
+  echo "⚠️ Немає ключа підпису — тимчасовий, файл лише для тестів: $OUT"
   keytool -genkeypair -keystore out/tmp.jks -storepass tmppass -keypass tmppass -alias svitlo -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Svitlo test" >/dev/null 2>&1
   KS=out/tmp.jks; PASS=tmppass
 fi
-"$BT/apksigner" sign --ks "$KS" --ks-pass "pass:$PASS" --ks-key-alias svitlo --min-sdk-version $MIN --out out/svitlo-ping.apk out/aligned.apk
-"$BT/apksigner" verify --verbose --min-sdk-version $MIN out/svitlo-ping.apk | head -8
+"$BT/apksigner" sign --ks "$KS" --ks-pass "pass:$PASS" --ks-key-alias svitlo --min-sdk-version $MIN --out "$OUT" out/aligned.apk
+"$BT/apksigner" verify --verbose --min-sdk-version $MIN "$OUT" | head -8
 rm -f out/release.jks
-ls -la out/svitlo-ping.apk
+CERT="$("$BT/apksigner" verify --print-certs --min-sdk-version $MIN "$OUT")"
+if [ "$OUT" = out/svitlo-ping.apk ] && [[ "$CERT" != *"SHA-256 digest: $(cat signer.txt)"* ]]; then
+  echo "❌ Підпис не той, що в попередніх версіях (signer.txt), — поверх не встановиться. Перевірте секрети."; rm -f "$OUT"; exit 1
+fi
+ls -la "$OUT"
 
 # Лише для тесту ключа (він іде тільки через https): той самий код + сертифікат тестового сервера, тимчасовий підпис. Людям цей файл не дається.
 if [ -n "${KEYTEST:-}" ]; then
@@ -51,10 +58,12 @@ if [ -n "${KEYTEST:-}" ]; then
   openssl x509 -req -in server.csr -CA ca.crt -CAkey ca.key -CAcreateserial -days 30 -sha256 -extfile <(printf "subjectAltName=IP:10.0.2.2\nextendedKeyUsage=serverAuth") -out server.crt 2>/dev/null
   cat ca.crt >> res/raw/roots.pem
   "$BT/aapt2" compile --dir res -o res.zip
-  "$BT/aapt2" link -o base.apk -I "$JAR" --manifest ../../AndroidManifest.xml res.zip --min-sdk-version $MIN --target-sdk-version $TARGET --version-code "$CODE" --version-name "$NAME" --auto-add-overlay
-  zip -q -u -j base.apk ../dex/classes.dex
-  "$BT/zipalign" -p -f 4 base.apk aligned.apk
   keytool -genkeypair -keystore tmp.jks -storepass tmppass -keypass tmppass -alias svitlo -keyalg RSA -keysize 2048 -validity 100 -dname "CN=Svitlo test" >/dev/null 2>&1
-  "$BT/apksigner" sign --ks tmp.jks --ks-pass pass:tmppass --ks-key-alias svitlo --min-sdk-version $MIN --out keytest.apk aligned.apk
-  ls -la keytest.apk
+  for v in old:$((CODE - 1)) new:$CODE; do            # дві версії з однаковим підписом — перевіряємо оновлення «поверх»
+    "$BT/aapt2" link -o base.apk -I "$JAR" --manifest ../../AndroidManifest.xml res.zip --min-sdk-version $MIN --target-sdk-version $TARGET --version-code "${v#*:}" --version-name "$NAME" --auto-add-overlay
+    zip -q -u -j base.apk ../dex/classes.dex
+    "$BT/zipalign" -p -f 4 base.apk aligned.apk
+    "$BT/apksigner" sign --ks tmp.jks --ks-pass pass:tmppass --ks-key-alias svitlo --min-sdk-version $MIN --out "keytest-${v%:*}.apk" aligned.apk
+  done
+  ls -la keytest-*.apk
 fi

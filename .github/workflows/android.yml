@@ -28,9 +28,9 @@ jobs:
           mkdir -p dist
           if bash android/build.sh > dist/build.log 2>&1; then echo "ok=true" >> $GITHUB_OUTPUT; else echo "ok=false" >> $GITHUB_OUTPUT; cat dist/build.log; exit 0; fi
           cat dist/build.log
-          cp android/out/svitlo-ping.apk dist/
+          cp android/out/svitlo-ping*.apk dist/
           cp android/out/aligned.apk dist/svitlo-ping-unsigned.apk
-          mkdir -p dist/keytest && cp android/out/keytest/keytest.apk android/out/keytest/server.crt android/out/keytest/server.key dist/keytest/
+          mkdir -p dist/keytest && cp android/out/keytest/keytest-*.apk android/out/keytest/server.crt android/out/keytest/server.key dist/keytest/
           BT="$ANDROID_HOME/build-tools/$(ls $ANDROID_HOME/build-tools | sort -V | tail -1)"
           cp "$BT/lib/apksigner.jar" dist/ || true
           ls "$ANDROID_HOME/platforms" > dist/platforms.txt

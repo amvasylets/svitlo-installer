@@ -110,7 +110,7 @@ khits() { grep " /p/3.2/esp1 " hits.log | grep -c " https:$1 " || true; }
 kcfg() { adb shell am broadcast -n $PKG/.TestReceiver -a ua.svitlo.ping.TEST_CONFIG --es server https://$H2 "$@" >/dev/null; }
 rm -f gate.txt; python3 server.py 8766 $KT/server.crt $KT/server.key > out/server2.log 2>&1 & SRV2=$!
 adb logcat -d > out/logcat-mid.txt 2>/dev/null
-adb uninstall $PKG >/dev/null 2>&1; adb install $KT/keytest.apk | tail -1
+adb uninstall $PKG >/dev/null 2>&1; adb install $KT/keytest-old.apk | tail -1
 [ "$API" -ge 33 ] && adb shell pm grant $PKG android.permission.POST_NOTIFICATIONS
 [ "$API" -ge 23 ] && adb shell dumpsys deviceidle whitelist +$PKG >/dev/null
 plug 1; front; sleep 2
@@ -119,6 +119,10 @@ K=$(keys | head -1 | cut -d= -f2); CODE=$(printf %s "$K" | sha256sum | cut -c1-6
 check "через https пінг несе ключ (32 знаки) і версію app1.1.x" "echo '$K' | grep -qE '^[0-9a-f]{32}$' && grep ' https:200 ' hits.log | grep -q 'ver=app1\\.1\\.'"
 front; up; shot 10_kod_kliucha
 scheck "на екрані той самий код ключа, що покаже бот ($CODE)" "Код ключа: $CODE"
+# оновлення «поверх» (той самий підпис): нічого не видаляємо, нічого не вводимо заново
+n0=$(khits 200); adb shell input keyevent 3; adb install -r $KT/keytest-new.apk | tr -d '\r' | tail -1 > out/upd.txt; sleep 15
+check "нова версія стала поверх старої" "grep -q Success out/upd.txt"
+check "після оновлення пінг пішов сам: та сама черга й той самий ключ" "[ \$(khits 200) -gt $n0 ] && [ \$(keys | wc -l) -eq 1 ]"
 adb shell am force-stop $PKG; sleep 1; front; kcfg --ez ping_now true; sleep 8
 check "після перезапуску застосунку ключ той самий" "[ \$(keys | wc -l) -eq 1 ]"
 # місце захищене чужим ключем — чекає підтвердження; потім адмін підтвердив
