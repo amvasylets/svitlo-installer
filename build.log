@@ -1,0 +1,17 @@
+build-tools: /usr/local/lib/android/sdk/build-tools/37.0.0
+platform: android-36 (target 36, min 19)
+version: 1.1.16 (116)
+Note: Some input files use or override a deprecated API.
+Note: Recompile with -Xlint:deprecation for details.
+⚠️ Немає ключа підпису — тимчасовий, файл лише для тестів: out/svitlo-ping-TEST.apk
+Verifies
+Verified using v1 scheme (JAR signing): true
+Verified using v2 scheme (APK Signature Scheme v2): true
+Verified using v3 scheme (APK Signature Scheme v3): true
+Verified using v3.1 scheme (APK Signature Scheme v3.1): false
+Verified using v3.2 scheme (APK Signature Scheme v3.2): false
+Verified using v4 scheme (APK Signature Scheme v4): false
+Verified for SourceStamp: false
+-rw-r--r-- 1 runner runner 75021 Dec 16 20:05 out/svitlo-ping-TEST.apk
+-rw-r--r-- 1 runner runner 75021 Dec 16 20:05 keytest-new.apk
+-rw-r--r-- 1 runner runner 75021 Dec 16 20:05 keytest-old.apk
