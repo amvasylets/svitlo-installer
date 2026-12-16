@@ -4,6 +4,11 @@
 #include <iostream>
 #include <iterator>
 #include <string>
+#include <mbedtls/version.h>
+#include <mbedtls/sha256.h>
+#if MBEDTLS_VERSION_MAJOR < 3                 // на платі mbedTLS 3; у старішій та сама функція зветься інакше
+#define mbedtls_sha256 mbedtls_sha256_ret
+#endif
 #include "../source/Svitlo_ESP32C3/ota_check.h"
 static std::string rd(const char *f) { std::ifstream i(f, std::ios::binary); assert(i); return {std::istreambuf_iterator<char>(i), {}}; }
 #define OK(c) do { if (!(c)) { std::cerr << "ПРОВАЛ: " #c "\n"; return 1; } } while (0)
