@@ -30,6 +30,18 @@ jobs:
           cmp out/Svitlo_ESP32C3.ino.partitions.bin firmware/partitions.bin     # та сама розмітка пам'яті, що на встановлених платах
           grep -rhE "APP_ROLLBACK_ENABLE" "$HOME"/.arduino15/packages/esp32/tools/esp32-arduino-libs/*/esp32c3/sdkconfig
           cmp out/Svitlo_ESP32C3.ino.bootloader.bin firmware/bootloader.bin && echo "завантажувач той самий" || echo "завантажувач інший"
+      - name: Збірка для плати з екраном (ESP32-S3)
+        run: |
+          cmp source/Svitlo_ESP32C3/ota_check.h source/Svitlo_ESP32S3/ota_check.h     # перевірка підпису — спільна
+          mkdir -p lib && cd lib
+          for r in Adafruit-GFX-Library@1.13.0 Adafruit-ST7735-Library@1.12.0 Adafruit_BusIO@1.17.4; do git clone -q --depth 1 -b "${r#*@}" "https://github.com/adafruit/${r%@*}"; done
+          cd ..
+          arduino-cli compile --warnings default --fqbn esp32:esp32:esp32s3:PartitionScheme=default,PSRAM=disabled,FlashSize=4M --library lib/Adafruit-GFX-Library --library lib/Adafruit-ST7735-Library --library lib/Adafruit_BusIO --output-dir out/s3 source/Svitlo_ESP32S3
+          cp out/s3/Svitlo_ESP32S3.ino.bin out/svitlo-s3.bin; ls -l out/s3
+          test "$(stat -c %s out/svitlo-s3.bin)" -le 1310720
+          cmp out/s3/Svitlo_ESP32S3.ino.partitions.bin firmware/partitions.bin     # та сама розмітка пам'яті
+          grep -hE "APP_ROLLBACK_ENABLE" "$HOME"/.arduino15/packages/esp32/tools/esp32-arduino-libs/*/esp32s3/sdkconfig
+          rm -rf out/s3
       - name: Тест самооновлення
         run: |
           sudo apt-get install -y -qq libmbedtls-dev > /dev/null

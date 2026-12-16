@@ -34,5 +34,7 @@
 Налаштування плати (розділ NVS, 0x9000) інсталятор не чіпає, якщо не ставити галочку «Erase device».
 
 ## Вихідний код
+`source/Svitlo_ESP32S3/` — та сама прошивка для плати ESP32-S3 з екраном ST7789 (135×240); збирається там само, файл `svitlo-s3.bin` — в Artifacts, в інсталятор не входить.
+
 `source/Svitlo_ESP32C3/Svitlo_ESP32C3.ino` і `ota_check.h` поруч — прошивка (той самий код, з якого зібрано `firmware/svitlo.bin`).
 Збірка: GitHub Actions (`.github/workflows/build.yml`) або Arduino IDE, пакет «esp32 by Espressif» 3.2.0, плата **ESP32C3 Dev Module**, USB CDC On Boot: **Enabled**, Flash Mode: **DIO**, Partition Scheme: **Default 4MB with spiffs**.
