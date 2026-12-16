@@ -227,7 +227,7 @@ public class MainActivity extends Activity {
         String ex = Cfg.normServer(etExtra.getText().toString());
         String board = boardSel;
         Cfg.p(this).edit().putString("queue", q).putString("board", board).putString("server", srv).putString("extra", ex).putBoolean("enabled", true)
-                .putLong("last_ts", 0).putBoolean("last_ok", true).putString("last_msg", "").commit();
+                .putLong("last_ts", 0).putBoolean("last_ok", true).putString("last_msg", "").putInt("last_code", 0).commit();
         Cfg.log(this, "💾 Налаштування: черга " + q + " · " + board + (srv.isEmpty() ? "" : " · " + srv));
         hideKeyboard();
         showForm(false);
@@ -276,6 +276,7 @@ public class MainActivity extends Activity {
         else if (!ch) { put(tvState, "🔌 Чекаю на зарядку"); tvState.setTextColor(ACCENT); }
         else if (last == 0 || now - last > 150_000L) { put(tvState, "⏳ Працює, чекаю на першу відповідь"); tvState.setTextColor(ACCENT); }
         else if (lastOk) { put(tvState, "🟢 Працює"); tvState.setTextColor(OK); }
+        else if (sp.getInt("last_code", 0) == 403) { put(tvState, sp.getBoolean("last_keyed", false) ? "🔑 Чекає підтвердження в боті" : "🔒 Місце захищене ключем"); tvState.setTextColor(ACCENT); }
         else { put(tvState, "🔴 Немає зв'язку з сервером"); tvState.setTextColor(BAD); }
 
         put(tvPower, ch ? "⚡ Зарядка: є (" + sp.getString("plug", "є") + ")" : "🔌 Зарядка: немає — пінг не надсилається");
@@ -292,7 +293,8 @@ public class MainActivity extends Activity {
         long xt = sp.getLong("x_ts", 0);
         put(tvExtra, !Cfg.extra(this).isEmpty() && xt > 0 ? "Додаткова адреса: " + Cfg.hms(xt) + " " + (sp.getBoolean("x_ok", false) ? "✅" : "❌ " + sp.getString("x_msg", "")) : "");
         tvExtra.setVisibility(tvExtra.getText().length() > 0 ? View.VISIBLE : View.GONE);
-        put(tvWhere, conf ? "Черга " + Cfg.queue(this) + " · " + Cfg.board(this) + "\n" + Cfg.pingUrl(this) : "");
+        put(tvWhere, conf ? "Черга " + Cfg.queue(this) + " · " + Cfg.board(this) + "\n" + Cfg.pingUrl(this) + "\n🔑 "
+                + (last > 0 && sp.getInt("last_code", 0) > 0 && !sp.getBoolean("last_keyed", true) ? "Ключ не надсилається: з'єднання без https" : "Код ключа: " + Cfg.keyCode(this)) : "");
         tvWhere.setVisibility(conf ? View.VISIBLE : View.GONE);
         put(btnToggle, en ? "⏸ Зупинити пінг" : "▶️ Запустити пінг");
         btnToggle.setVisibility(conf ? View.VISIBLE : View.GONE);

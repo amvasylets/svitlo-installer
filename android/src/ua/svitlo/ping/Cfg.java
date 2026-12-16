@@ -2,7 +2,13 @@ package ua.svitlo.ping;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.os.Build;
+import android.util.AtomicFile;
 
+import java.io.File;
+import java.io.FileOutputStream;
+import java.security.MessageDigest;
+import java.security.SecureRandom;
 import java.text.SimpleDateFormat;
 import java.util.Date;
 import java.util.Locale;
@@ -45,6 +51,33 @@ final class Cfg {
     static boolean charging(Context c) {
         android.content.Intent b = c.registerReceiver(null, new android.content.IntentFilter(android.content.Intent.ACTION_BATTERY_CHANGED));
         return b != null && b.getIntExtra(android.os.BatteryManager.EXTRA_PLUGGED, 0) != 0;
+    }
+
+    // ---------- ключ телефона (як у плати з прошивкою 2.2): випадковий, створюється сам, у резервну копію Google не потрапляє ----------
+    private static String key;
+
+    static synchronized String key(Context c) {
+        if (key != null) return key;
+        AtomicFile f = new AtomicFile(new File(Build.VERSION.SDK_INT >= 21 ? c.getNoBackupFilesDir() : c.getFilesDir(), "svkey"));
+        try { String k = new String(f.readFully(), "US-ASCII"); if (k.matches("[0-9a-f]{32}")) return key = k; } catch (Exception ignored) { }
+        byte[] r = new byte[16];
+        new SecureRandom().nextBytes(r);
+        String k = hex(r);
+        FileOutputStream o = null;
+        try { o = f.startWrite(); o.write(k.getBytes("US-ASCII")); f.finishWrite(o); return key = k; }
+        catch (Exception e) { if (o != null) f.failWrite(o); return ""; }   // не записався — працюємо без ключа, як раніше
+    }
+
+    /** Короткий код ключа — такий самий показує адмін-бот, коли просить підтвердити. */
+    static String keyCode(Context c) {
+        try { return hex(MessageDigest.getInstance("SHA-256").digest(key(c).getBytes("US-ASCII"))).substring(0, 6).toUpperCase(Locale.US); }
+        catch (Exception e) { return "—"; }
+    }
+
+    private static String hex(byte[] b) {
+        StringBuilder s = new StringBuilder();
+        for (byte x : b) s.append(String.format(Locale.US, "%02x", x & 0xff));
+        return s.toString();
     }
 
     static String pingUrl(Context c) { return server(c) + "/p/" + queue(c) + "/" + board(c); }

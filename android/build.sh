@@ -42,3 +42,19 @@ fi
 "$BT/apksigner" verify --verbose --min-sdk-version $MIN out/svitlo-ping.apk | head -8
 rm -f out/release.jks
 ls -la out/svitlo-ping.apk
+
+# Лише для тесту ключа (він іде тільки через https): той самий код + сертифікат тестового сервера, тимчасовий підпис. Людям цей файл не дається.
+if [ -n "${KEYTEST:-}" ]; then
+  mkdir -p out/keytest/res && cp -r res/* out/keytest/res/ && cd out/keytest
+  openssl req -x509 -newkey rsa:2048 -nodes -days 30 -keyout ca.key -out ca.crt -subj "/CN=Svitlo test CA" -addext "basicConstraints=critical,CA:TRUE" 2>/dev/null
+  openssl req -newkey rsa:2048 -nodes -keyout server.key -out server.csr -subj "/CN=10.0.2.2" 2>/dev/null
+  openssl x509 -req -in server.csr -CA ca.crt -CAkey ca.key -CAcreateserial -days 30 -sha256 -extfile <(printf "subjectAltName=IP:10.0.2.2\nextendedKeyUsage=serverAuth") -out server.crt 2>/dev/null
+  cat ca.crt >> res/raw/roots.pem
+  "$BT/aapt2" compile --dir res -o res.zip
+  "$BT/aapt2" link -o base.apk -I "$JAR" --manifest ../../AndroidManifest.xml res.zip --min-sdk-version $MIN --target-sdk-version $TARGET --version-code "$CODE" --version-name "$NAME" --auto-add-overlay
+  zip -q -u -j base.apk ../dex/classes.dex
+  "$BT/zipalign" -p -f 4 base.apk aligned.apk
+  keytool -genkeypair -keystore tmp.jks -storepass tmppass -keypass tmppass -alias svitlo -keyalg RSA -keysize 2048 -validity 100 -dname "CN=Svitlo test" >/dev/null 2>&1
+  "$BT/apksigner" sign --ks tmp.jks --ks-pass pass:tmppass --ks-key-alias svitlo --min-sdk-version $MIN --out keytest.apk aligned.apk
+  ls -la keytest.apk
+fi

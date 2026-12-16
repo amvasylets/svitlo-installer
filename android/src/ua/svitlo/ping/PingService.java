@@ -21,7 +21,7 @@ import android.os.SystemClock;
 
 /**
  * Фонова служба: поки телефон заряджається — раз на хвилину надсилає пінг на сервер
- * ({сервер}/p/{черга}/{esp1…esp6}), як плата ESP32. Немає зарядки (= немає світла) — мовчить.
+ * ({сервер}/p/{черга}/{esp1…esp6}) разом із ключем телефона, як плата ESP32. Немає зарядки (= немає світла) — мовчить.
  */
 public class PingService extends Service {
     static final String ACT_START = "ua.svitlo.ping.START";
@@ -231,11 +231,11 @@ public class PingService extends Service {
     private void pingNow(boolean manual) {
         Net.Res r;
         if (!Net.online(this)) r = new Net.Res(-1, "немає інтернету (телефон не підключений до мережі)");
-        else r = Net.get(this, Cfg.pingUrl(this));
+        else r = Net.ping(this, Cfg.pingUrl(this));
         android.content.SharedPreferences sp = Cfg.p(this);
         boolean wasOk = sp.getBoolean("last_ok", true);
         String wasMsg = sp.getString("last_msg", "");
-        sp.edit().putLong("last_ts", System.currentTimeMillis()).putBoolean("last_ok", r.ok).putString("last_msg", r.msg)
+        sp.edit().putLong("last_ts", System.currentTimeMillis()).putBoolean("last_ok", r.ok).putString("last_msg", r.msg).putInt("last_code", r.code).putBoolean("last_keyed", r.keyed)
                 .putBoolean("last_manual", manual).putInt("sent", sp.getInt("sent", 0) + (r.ok ? 1 : 0)).apply();
         if (manual) Cfg.log(this, (r.ok ? "🔔 Перевірка: ✅ " : "🔔 Перевірка: ❌ ") + r.msg);
         else if (!r.ok && (wasOk || !r.msg.equals(wasMsg))) Cfg.log(this, "❌ " + r.msg);

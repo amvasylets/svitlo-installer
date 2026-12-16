@@ -102,7 +102,43 @@ if [ "$API" -ge 21 ]; then
   check "після перезавантаження телефона пінг іде сам (за 100 с: $((n1-n0)))" "[ $((n1-n0)) -ge 1 ]"
 fi
 
+# ---------- ключ телефона (як у плати) ----------
+check "без https ключ не надсилається, версія — є" "! grep -qE 'key=[0-9a-f]' hits.log && grep -q 'ver=app1\\.' hits.log"
+KT=../../apk/keytest; H2=10.0.2.2:8766
+keys() { grep ' https:' hits.log | grep -o 'key=[0-9a-f]*' | sort -u; }
+khits() { grep " /p/3.2/esp1 " hits.log | grep -c " https:$1 " || true; }
+kcfg() { adb shell am broadcast -n $PKG/.TestReceiver -a ua.svitlo.ping.TEST_CONFIG --es server https://$H2 "$@" >/dev/null; }
+rm -f gate.txt; python3 server.py 8766 $KT/server.crt $KT/server.key > out/server2.log 2>&1 & SRV2=$!
+adb logcat -d > out/logcat-mid.txt 2>/dev/null
+adb uninstall $PKG >/dev/null 2>&1; adb install $KT/keytest.apk | tail -1
+[ "$API" -ge 33 ] && adb shell pm grant $PKG android.permission.POST_NOTIFICATIONS
+[ "$API" -ge 23 ] && adb shell dumpsys deviceidle whitelist +$PKG >/dev/null
+plug 1; front; sleep 2
+kcfg --es queue 3.2 --es board esp1 --es extra https://$H2/extra --ez enabled true; sleep 10
+K=$(keys | head -1 | cut -d= -f2); CODE=$(printf %s "$K" | sha256sum | cut -c1-6 | tr a-f A-F)
+check "через https пінг несе ключ (32 знаки) і версію app1.1.x" "echo '$K' | grep -qE '^[0-9a-f]{32}$' && grep ' https:200 ' hits.log | grep -q 'ver=app1\\.1\\.'"
+front; up; shot 10_kod_kliucha
+scheck "на екрані той самий код ключа, що покаже бот ($CODE)" "Код ключа: $CODE"
+adb shell am force-stop $PKG; sleep 1; front; kcfg --ez ping_now true; sleep 8
+check "після перезапуску застосунку ключ той самий" "[ \$(keys | wc -l) -eq 1 ]"
+# місце захищене чужим ключем — чекає підтвердження; потім адмін підтвердив
+echo 00000000000000000000000000000000 > gate.txt; kcfg --ez ping_now true; sleep 8; front; up; shot 11_chekaie_pidtverdzhennia
+check "чужий ключ на місці: сервер відповів 403" "[ \$(khits 403) -ge 1 ]"
+scheck "екран: «Чекає підтвердження в боті»" "Чекає підтвердження в боті"
+echo "$K" > gate.txt; n0=$(khits 200); kcfg --ez ping_now true; sleep 8; front; up; shot 12_pidtverdzheno
+check "після підтвердження сервер приймає" "[ \$(khits 200) -gt $n0 ]"
+scheck "екран знову «Працює»" "Працює"
+# додаткова адреса ключа не отримує
+for i in $(seq 1 20); do grep -q ' /extra ' hits.log && break; sleep 5; done
+check "додаткова адреса: запит є, ключа в ньому немає" "grep -q ' /extra key= ver= ' hits.log && ! grep ' /extra ' hits.log | grep -qE 'key=[0-9a-f]'"
+# https раптом перестав працювати — на http без ключа не переходимо
+kill $SRV2; sleep 1; python3 server.py 8766 > out/server3.log 2>&1 & SRV3=$!
+sleep 2; n0=$(grep -c ' http:' hits.log); kcfg --es extra "''" --ez ping_now true; sleep 10
+check "збій https: ключ і сигнал не йдуть відкритим http" "[ \$(grep -c ' http:' hits.log) -eq $n0 ]"
+kill $SRV3 2>/dev/null; rm -f gate.txt
+
 adb logcat -d > out/logcat.txt 2>/dev/null
+cat out/logcat-mid.txt >> out/logcat-pre.txt
 cat out/logcat-pre.txt out/logcat.txt > out/logcat-all.txt 2>/dev/null
 check "жодного аварійного завершення застосунку" "! grep -A3 'FATAL EXCEPTION' out/logcat-all.txt | grep -q $PKG"
 grep -A12 'FATAL EXCEPTION' out/logcat-all.txt | head -40

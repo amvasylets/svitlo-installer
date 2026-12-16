@@ -36,6 +36,7 @@ final class Net {
 
     static final class Res {
         final int code; final String msg; final boolean ok;
+        boolean keyed;                       // запит пішов разом із ключем телефона
         Res(int code, String msg) { this.code = code; this.msg = msg; this.ok = code >= 200 && code < 300; }
     }
 
@@ -49,17 +50,32 @@ final class Net {
         } catch (Exception e) { return true; }   // не знаємо — спробуємо надіслати
     }
 
-    static Res get(Context c, String url) {
-        Res r = once(c, url);
-        // дуже старий телефон не зміг встановити захищене з'єднання — пробуємо звичайне http
-        if (r.code == -2 && url.startsWith("https://")) {
-            Res r2 = once(c, "http://" + url.substring(8));
+    /** Додаткова адреса: простий запит, без ключа. */
+    static Res get(Context c, String url) { return send(c, url, false); }
+
+    /** Пінг нашого бота: разом із версією та ключем телефона (ключ — лише захищеним з'єднанням). */
+    static Res ping(Context c, String url) { return send(c, url, true); }
+
+    private static Res send(Context c, String url, boolean bot) {
+        Res r = once(c, url, bot);
+        if (bot && r.keyed && r.code > 0 && !Cfg.p(c).getBoolean("tls_ok", false)) Cfg.p(c).edit().putBoolean("tls_ok", true).apply();
+        // дуже старий телефон не зміг встановити захищене з'єднання — пробуємо звичайне http.
+        // Якщо https із ключем на цьому телефоні вже працював, це лише випадковий збій: без ключа бот такий сигнал однаково відхилить.
+        if (r.code == -2 && url.startsWith("https://") && !(bot && Cfg.p(c).getBoolean("tls_ok", false))) {
+            Res r2 = once(c, "http://" + url.substring(8), bot);
             if (r2.code > 0) return r2;
         }
         return r;
     }
 
-    private static Res once(Context c, String url) {
+    private static Res once(Context c, String url, boolean bot) {
+        String key = bot && url.startsWith("https://") ? Cfg.key(c) : "";
+        Res r = request(c, url, bot, key);
+        r.keyed = !key.isEmpty();
+        return r;
+    }
+
+    private static Res request(Context c, String url, boolean bot, String key) {
         HttpURLConnection con = null;
         try {
             con = (HttpURLConnection) new URL(url).openConnection();
@@ -70,12 +86,15 @@ final class Net {
             con.setConnectTimeout(15000);
             con.setReadTimeout(15000);
             con.setUseCaches(false);
-            con.setInstanceFollowRedirects(true);
+            con.setInstanceFollowRedirects(key.isEmpty());   // ключ не має піти на іншу адресу
             con.setRequestProperty("User-Agent", "SvitloPing/" + BuildInfo.VERSION + " (Android " + Build.VERSION.RELEASE + ")");
             con.setRequestProperty("Connection", "close");
+            if (bot) con.setRequestProperty("X-Svitlo-Ver", "app" + BuildInfo.VERSION);
+            if (!key.isEmpty()) con.setRequestProperty("X-Svitlo-Key", key);
             int code = con.getResponseCode();
             try { InputStream in = code < 400 ? con.getInputStream() : con.getErrorStream(); if (in != null) { byte[] b = new byte[256]; while (in.read(b) > 0) { } in.close(); } } catch (Exception ignored) { }
             if (code >= 200 && code < 300) return new Res(code, "сервер прийняв");
+            if (bot && code == 403) return new Res(code, key.isEmpty() ? "це місце захищене ключем іншого пристрою — оберіть інший номер esp" : "сервер чекає підтвердження телефона в адмін-боті (код " + Cfg.keyCode(c) + ")");
             if (code == 404) return new Res(code, "черга не знайдена на сервері — перевірте номер черги");
             return new Res(code, "сервер відповів помилкою " + code);
         } catch (UnknownHostException e) {
