@@ -1,0 +1,2 @@
+*.bin binary
+firmware/ota.txt text eol=lf

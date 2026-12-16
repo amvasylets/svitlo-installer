@@ -1,0 +1,42 @@
+# Збирає прошивку й перевіряє самооновлення. Нічого не публікує: готовий svitlo.bin лежить в «Artifacts».
+name: build
+on:
+  push:
+    paths: ['source/**', 'firmware/**', 'tools/**', '.github/workflows/build.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: { persist-credentials: false }
+      - name: Компілятор
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -sSLO https://github.com/arduino/arduino-cli/releases/download/v1.6.0/arduino-cli_1.6.0_Linux_64bit.tar.gz
+          echo "321ee249f44c78053234fec0f36101092bc6021bf24939e15e0cc2449c5ed250  arduino-cli_1.6.0_Linux_64bit.tar.gz" | sha256sum -c
+          mkdir -p "$HOME/bin" && tar xzf arduino-cli_*.tar.gz -C "$HOME/bin" arduino-cli && echo "$HOME/bin" >> "$GITHUB_PATH"
+          "$HOME/bin/arduino-cli" config init --additional-urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
+          "$HOME/bin/arduino-cli" core update-index
+          "$HOME/bin/arduino-cli" core install esp32:esp32@3.2.0 | tail -n 3
+      - name: Збірка
+        run: |
+          arduino-cli compile --warnings default --fqbn esp32:esp32:esp32c3:CDCOnBoot=cdc,FlashMode=dio,PartitionScheme=default --output-dir out source/Svitlo_ESP32C3
+          cp out/Svitlo_ESP32C3.ino.bin out/svitlo.bin; ls -l out
+          test "$(stat -c %s out/svitlo.bin)" -le 1310720
+          cmp out/Svitlo_ESP32C3.ino.partitions.bin firmware/partitions.bin     # та сама розмітка пам'яті, що на встановлених платах
+          grep -rhE "APP_ROLLBACK_ENABLE" "$HOME"/.arduino15/packages/esp32/tools/esp32-arduino-libs/*/esp32c3/sdkconfig
+          cmp out/Svitlo_ESP32C3.ino.bootloader.bin firmware/bootloader.bin && echo "завантажувач той самий" || echo "завантажувач інший"
+      - name: Тест самооновлення
+        run: |
+          sudo apt-get install -y -qq libmbedtls-dev > /dev/null
+          g++ -std=c++17 -Wall -o /tmp/t tools/test_ota.cpp -lmbedcrypto
+          if [ -f firmware/ota.txt ]; then /tmp/t firmware/ota.txt firmware/svitlo.bin; fi      # опублікований файл — справжнім ключем
+          cp out/svitlo.bin firmware/svitlo.bin                                                 # щойно зібраний — тимчасовим
+          openssl ecparam -name prime256v1 -genkey -noout -out /tmp/k.pem && openssl ec -in /tmp/k.pem -pubout -out /tmp/p.pem
+          OTA_KEY=/tmp/k.pem node tools/sign.mjs && /tmp/t firmware/ota.txt firmware/svitlo.bin /tmp/p.pem
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with: { name: firmware, path: out/*.bin }

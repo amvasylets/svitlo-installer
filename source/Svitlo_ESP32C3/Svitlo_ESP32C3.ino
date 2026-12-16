@@ -1,5 +1,5 @@
 // ===================================================================
-//  SVITLO — плата-«пінгер» для ESP32-C3 SuperMini, версія 2.0
+//  SVITLO — плата-«пінгер» для ESP32-C3 SuperMini, версія 2.2
 //
 //  Що робить: раз на хвилину каже серверу «я живий» (є світло).
 //  Немає пінгів — сервер розуміє, що світла немає.
@@ -13,6 +13,9 @@
 //  Кнопка BOOT: натиснути 1 раз — увімкнути «svitlo-setup» на 10 хв;
 //               тримати 5 секунд — стерти всі налаштування.
 //  Оновлення по повітрю: веб-панель → «⬆️ Оновити прошивку» (.bin).
+//  З версії 2.2 плата ще й оновлюється сама: кілька разів на добу дивиться в інсталятор, ставить лише новішу прошивку
+//  з правильним підписом, а якщо нова не змогла достукатись до сервера — повертається до попередньої.
+//  Ключ плати: випадковий, створюється сам при першому запуску 2.2; сервер отримує його з кожним пінгом.
 //
 //  Бібліотеки: лише вбудовані в пакет «esp32 by Espressif» (нічого не встановлювати).
 //  Плата в Arduino IDE: «ESP32C3 Dev Module», USB CDC On Boot: Enabled.
@@ -28,11 +31,14 @@
 #include <Update.h>
 #include <esp_task_wdt.h>
 #include <esp_system.h>
+#include <esp_ota_ops.h>
 #include <time.h>
+#include "ota_check.h"
 
-#define FW_VER         "2.1.2"
+#define FW_VER         "2.2.0"
 #define AP_NAME        "svitlo-setup"
 #define DEFAULT_SERVER "https://svitlo51.a-m-vasylets.workers.dev"   // адреса вашого сервера Cloudflare
+#define OTA_URL        "https://amvasylets.github.io/svitlo-installer/firmware/"   // звідки плата оновлюється сама
 #define LED_PIN        8        // вбудований синій світлодіод SuperMini (світиться при LOW)
 #define BTN_PIN        9        // кнопка BOOT
 #define LED_ON         LOW
@@ -43,6 +49,9 @@ const unsigned long EXTRA_SHIFT  = 30000UL;          // додаткова ад�
 const unsigned long AP_AFTER     = 3UL * 60000UL;    // Wi-Fi немає 3 хв — вмикаємо «svitlo-setup»
 const unsigned long REBOOT_NOWIFI= 30UL * 60000UL;   // Wi-Fi немає 30 хв — перезапуск
 const unsigned long AP_BUTTON_ON = 10UL * 60000UL;   // точка після натискання кнопки — 10 хв
+const unsigned long OTA_EVERY    = 6UL * 3600000UL;  // перевірка нової прошивки — раз на 6 год
+const unsigned long OTA_LIMIT    = 120000UL;         // завантаження — не довше 2 хв, щоб сервер не вирішив, що світло зникло
+const unsigned long OTA_PROVE    = 15UL * 60000UL;   // нова прошивка за 15 хв не достукалась до сервера — повертаємо попередню
 const int           MAX_FAILS    = 10;               // 10 невдалих пінгів поспіль (≈10 хв) — перезапуск
 
 WebServer   server(80);
@@ -56,6 +65,13 @@ String board = "esp1";        // esp1 … esp6
 String pw;                    // пароль (для «svitlo-setup» і цієї сторінки); порожньо = без пароля
 String srv = DEFAULT_SERVER;  // адреса сервера
 String extra;                 // додаткова адреса (напр. Світлобот), необов'язково
+
+// ---------------- ключ плати й самооновлення ----------------
+String devKey, devFp;                      // ключ і його короткий код (адмін-бот показує такий самий)
+bool otaProving = false;                   // щойно оновлена прошивка ще не довела, що працює
+unsigned long nextOta = 0;
+String updMsg = "ще не перевірялось";
+extern "C" bool verifyRollbackLater() { return true; }   // не вважати нову прошивку справною одразу — див. otaProved()
 
 // ---------------- стан ----------------
 bool apOn = false;
@@ -159,6 +175,20 @@ void saveConfig() {
   prefs.putString("x", extra);
   prefs.end();
 }
+void loadKey() {                           // окремий розділ пам'яті: «Скинути» стирає налаштування, а ключ плати лишається
+  prefs.begin("svkey", false);
+  devKey = prefs.getString("k", "");
+  if (devKey.length() != 32) {
+    uint8_t r[16]; char hex[33];
+    esp_fill_random(r, sizeof(r)); toHex(r, sizeof(r), hex);
+    prefs.putString("k", hex); devKey = prefs.getString("k", "");   // не записався — працюємо без ключа, як стара плата
+  }
+  prefs.end();
+  if (devKey.length() != 32) { devKey = ""; return; }
+  uint8_t h[32]; char fp[65];
+  mbedtls_sha256((const uint8_t *)devKey.c_str(), devKey.length(), h, 0); toHex(h, sizeof(h), fp);
+  devFp = String(fp).substring(0, 6); devFp.toUpperCase();
+}
 void restartSoon(const char *why, unsigned long ms) {     // причина запам'ятовується і видна в «Історії»
   prefs.begin("svitlo", false); prefs.putString("why", why); prefs.end();
   restartAt = millis() + ms;
@@ -249,15 +279,67 @@ bool internetOk() {                        // інтернет є? (як у ст
   int code = h.GET(); h.end();
   return code == 204;
 }
-int httpGet(const String &url) {
+int httpGet(const String &url, bool withKey = false) {
   WiFiClientSecure sc; WiFiClient pc; HTTPClient h;
   sc.setInsecure();                        // без перевірки сертифіката — простіше і надійніше для плати
   bool ok = url.startsWith("https") ? h.begin(sc, url) : h.begin(pc, url);
   if (!ok) return -100;
+  if (withKey) {
+    h.addHeader("X-Svitlo-Ver", FW_VER);
+    if (devKey.length() && url.startsWith("https")) h.addHeader("X-Svitlo-Key", devKey);
+  }
   h.setConnectTimeout(6000); h.setTimeout(8000);
   h.setFollowRedirects(HTTPC_DISABLE_FOLLOW_REDIRECTS);
   int code = h.GET(); h.end();
   return code;
+}
+
+// ---------------- самооновлення ----------------
+void otaProved() {                         // сервер відповів — нова прошивка справна, лишаємо її
+  if (!otaProving) return;
+  otaProving = false;
+  esp_ota_mark_app_valid_cancel_rollback();
+  addHist("прошивка " FW_VER " працює");
+}
+void otaCheck() {
+  esp_task_wdt_reset();
+  WiFiClientSecure sc; HTTPClient h;
+  sc.setInsecure();                        // справжність перевіряє підпис, а не сертифікат
+  h.setConnectTimeout(6000); h.setTimeout(8000);
+  String txt;
+  if (h.begin(sc, OTA_URL "ota.txt")) { if (h.GET() == 200 && h.getSize() > 0 && h.getSize() < 600) txt = h.getString(); h.end(); }
+  if (!txt.length()) { updMsg = "не вдалося перевірити"; return; }
+  OtaInfo in;
+  if (!otaParse(txt.c_str(), in) || !otaSigned(in)) { updMsg = "файл оновлення без правильного підпису — пропущено"; return; }
+  if (!otaNewer(in.ver, FW_VER)) { updMsg = "найновіша"; return; }
+  prefs.begin("svitlo", false);
+  int tries = prefs.getString("oV", "") == in.ver ? prefs.getInt("oN", 0) : 0;
+  prefs.end();
+  if (tries >= 3) { updMsg = "версія " + String(in.ver) + " тричі не запустилась — лишаюсь на цій"; return; }
+
+  updMsg = "не вдалося завантажити " + String(in.ver);
+  unsigned long t0 = millis(), last = t0;
+  if (!h.begin(sc, OTA_URL "svitlo.bin")) return;
+  if (h.GET() != 200 || (unsigned long)h.getSize() != in.size || !Update.begin(in.size)) { h.end(); return; }
+  static uint8_t buf[2048]; unsigned long got = 0;
+  mbedtls_sha256_context c; mbedtls_sha256_init(&c); mbedtls_sha256_starts(&c, 0);
+  auto *st = h.getStreamPtr();
+  while (got < in.size && millis() - t0 < OTA_LIMIT && millis() - last < 10000UL) {
+    esp_task_wdt_reset();
+    int n = st->available() > 0 ? st->read(buf, min((unsigned long)sizeof(buf), in.size - got)) : 0;
+    if (n <= 0) { delay(5); continue; }
+    if (Update.write(buf, n) != (size_t)n) break;
+    mbedtls_sha256_update(&c, buf, n); got += n; last = millis();
+  }
+  uint8_t d[32]; char sha[65];
+  mbedtls_sha256_finish(&c, d); mbedtls_sha256_free(&c); toHex(d, sizeof(d), sha);
+  h.end();
+  if (got != in.size || strcmp(sha, in.sha) != 0) { Update.abort(); return; }   // недокачано або підмінено — стара прошивка лишається
+  if (!Update.end()) return;
+  prefs.begin("svitlo", false); prefs.putString("oV", in.ver); prefs.putInt("oN", tries + 1); prefs.end();
+  updMsg = "встановлюю " + String(in.ver);
+  addHist("самооновлення " FW_VER " → " + String(in.ver));
+  restartSoon("самооновлення прошивки", 500);
 }
 
 // ---------------- пінг ----------------
@@ -265,11 +347,15 @@ void doPing() {
   esp_task_wdt_reset();
   pingAt = millis();
   if (!queue.length()) { pingCode = 0; pingMsg = "не вказано номер черги"; blink(5, 100); if (testPhase == 2) testPhase = 4; return; }
-  int code = httpGet(pingUrl());
+  int code = httpGet(pingUrl(), true);
   pingCode = code;
+  if (code > 0) otaProved();
   if (code >= 200 && code < 400) {
     pingMsg = "OK"; okCount++; lastOkAt = millis(); failStreak = 0; blink(1, 400);
     if (testPhase == 2) { testPhase = 3; if (apOn) apOffAt = millis() + 60000UL; }   // усе працює — точка вимкнеться за хвилину
+  } else if (code == 403) {                // сервер приймає тут лише плату з підтвердженим ключем
+    pingMsg = "сервер чекає підтвердження плати в адмін-боті (код " + devFp + ")"; errCount++; failStreak = 0; blink(5, 100);
+    if (testPhase == 2) { testPhase = 4; if (apOn) apOffAt = millis() + 600000UL; }
   } else if (code == 404) {                // сервер працює, але такої черги на ньому немає
     pingMsg = "черга «" + queue + "» не знайдена на сервері — перевірте номер"; errCount++; failStreak = 0; blink(5, 100);
     if (testPhase == 2) { testPhase = 4; if (apOn) apOffAt = millis() + 600000UL; }   // точка ще 10 хв — щоб виправити номер
@@ -331,6 +417,8 @@ static const char PAGE_MAIN[] PROGMEM =
   "<div class=\"row\"><b>Сервер</b><span id=\"sP\"></span></div>\n"
   "<div class=\"row hide\" id=\"rX\"><b>Дод. адреса</b><span id=\"sX\"></span></div>\n"
   "<div class=\"row\"><b>Працює</b><span id=\"sU\"></span></div>\n"
+  "<div class=\"row\"><b>Код ключа</b><span id=\"sK\"></span></div>\n"
+  "<div class=\"row\"><b>Оновлення</b><span id=\"sV\"></span></div>\n"
   "<button class=\"btn g\" onclick=\"pingNow(this)\">🔔 Перевірити зараз</button><div class=\"small\" id=\"hostInfo\" style=\"margin-top:10px\"></div></div>\n"
   "\n"
   "<div class=\"c hide\" id=\"test\"><h3>⏳ Перевірка</h3><div id=\"steps\"></div>\n"
@@ -382,6 +470,7 @@ static const char PAGE_MAIN[] PROGMEM =
   " $('sP').innerHTML=D.ping.code==0?`<span class=\"mid\">${D.ping.msg}</span>`:(D.ping.ok?`<span class=\"ok\">✅ ${ago(D.ping.okAgo)}</span>`:`<span class=\"bad\">❌ ${D.ping.msg}</span>`);\n"
   " show('rX',!!D.x);if(D.x)$('sX').innerHTML=D.xm=='OK'?'<span class=\"ok\">✅ OK</span>':`<span class=\"bad\">${D.xm}</span>`;\n"
   " $('sU').textContent=upt(D.up)+(D.temp?' · '+D.temp+' °C':'');\n"
+  " $('sK').textContent=D.key||'—';$('sV').textContent=D.upd;\n"
   " $('hist').textContent=D.hist||'поки порожньо';\n"
   " $('hostInfo').innerHTML=D.wifi?`Ця сторінка вдома: <b>http://${D.ip}</b> або <b>http://${D.host}.local</b>`:'';\n"
   " if(!inited){inited=true;$('ssid').value=D.ssid||'';sel=D.ssid||'';$('q').value=D.q||'';setB(D.b||'esp1');$('pw').value=D.pw||'';$('srv').value=D.srv||'';$('x').value=D.x||'';\n"
@@ -452,6 +541,7 @@ String apiJson() {
   j += ",\"msg\":\"" + jsonEsc(pingMsg) + "\",\"okAgo\":" + String(lastOkAt ? (long)((now - lastOkAt) / 1000) : -1L);
   j += ",\"okN\":" + String(okCount) + ",\"errN\":" + String(errCount) + "}";
   j += ",\"xm\":\"" + jsonEsc(extraMsg) + "\",\"test\":" + String(testPhase) + ",\"ap\":"; j += apOn ? "true" : "false";
+  j += ",\"key\":\"" + devFp + "\",\"upd\":\"" + jsonEsc(updMsg) + "\"";
   j += ",\"via_ap\":"; j += (apOn && server.client().localIP() == WiFi.softAPIP()) ? "true" : "false";
   j += ",\"up\":" + String(now / 60000UL) + ",\"temp\":" + String((int)temperatureRead()) + ",\"hist\":\"" + jsonEsc(history) + "\"}";
   return j;
@@ -580,6 +670,10 @@ void setup() {
   WiFi.onEvent(onWifiEvent);
   WiFi.mode(WIFI_STA);
   WiFi.setTxPower(WIFI_POWER_8_5dBm);             // для SuperMini: стабільніший Wi-Fi
+  loadKey();                                      // після ввімкнення Wi-Fi — тоді випадкові числа справді випадкові
+  esp_ota_img_states_t ist;
+  otaProving = esp_ota_get_state_partition(esp_ota_get_running_partition(), &ist) == ESP_OK && ist == ESP_OTA_IMG_PENDING_VERIFY;
+  nextOta = 180000UL + esp_random() % 600000UL;   // перша перевірка — через 3–13 хв, щоб плати не йшли всі разом
   if (!ssid.length() || !queue.length()) startAp(0);   // ще не налаштована — одразу «svitlo-setup»
   connectWifi();
   lostAt = millis();
@@ -617,6 +711,7 @@ void loop() {
 
   if (restartAt && (long)(now - restartAt) >= 0) ESP.restart();
   if (otaBusy) return;                                       // під час оновлення — більше нічого
+  if (otaProving && now > OTA_PROVE) { otaProving = false; esp_ota_mark_app_invalid_rollback_and_reboot(); esp_ota_mark_app_valid_cancel_rollback(); }   // другий рядок — лише якщо повертатись нікуди
 
   static unsigned long stuckSince = 0; static bool stuckLogged = false;
   if (conn && WiFi.status() != WL_CONNECTED) {                // зв'язок є, але бібліотека «забула» — працюємо далі, один раз запишемо
@@ -636,7 +731,10 @@ void loop() {
       if (apOn && !apOffAt && testPhase == 0) apOffAt = now + 120000UL;   // увімкнулась сама (немає Wi-Fi) — вимкнеться за 2 хв
     }
     // рівно раз на хвилину (без «сповзання»): основна адреса в :00, додаткова в :30
-    if ((long)(now - nextPing) >= 0) { doPing(); nextPing += PING_EVERY; if ((long)(millis() - nextPing) > 0) nextPing = millis() + PING_EVERY; }
+    if ((long)(now - nextPing) >= 0) {
+      doPing(); nextPing += PING_EVERY; if ((long)(millis() - nextPing) > 0) nextPing = millis() + PING_EVERY;
+      if (pingCode == 200 && !apOn && !restartAt && (long)(now - nextOta) >= 0) { nextOta = now + OTA_EVERY + esp_random() % 1800000UL; otaCheck(); }   // одразу після вдалого пінгу
+    }
     if (extra.startsWith("http") && (long)(now - nextExtra) >= 0) { doExtra(); nextExtra += PING_EVERY; if ((long)(millis() - nextExtra) > 0) nextExtra = millis() + PING_EVERY; }
     if (failStreak >= MAX_FAILS) restartNow("10 невдалих пінгів поспіль");
   } else {
