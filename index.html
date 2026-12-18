@@ -5,7 +5,15 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Світло В Славутичі — встановлення прошивки</title>
 <meta name="description" content="Встановлення прошивки «Світло В Славутичі» на плату ESP32-C3 SuperMini прямо з браузера, без Arduino IDE.">
-<script type="module" src="https://unpkg.com/esp-web-tools@10.4.0/dist/web/install-button.js?module"></script>
+<script type="module">
+  // Chrome на Android не має Web Serial для USB, але має WebUSB: підставляємо navigator.serial
+  // до завантаження ESP Web Tools — він перевіряє підтримку один раз, при завантаженні.
+  if (!('serial' in navigator) && 'usb' in navigator) {
+    const { serial } = await import('https://unpkg.com/web-serial-polyfill@1.0.15/dist/serial.js');
+    navigator.serial = serial;
+  }
+  await import('https://unpkg.com/esp-web-tools@10.4.0/dist/web/install-button.js?module');
+</script>
 <style>
   :root { --bg:#121212; --card:#1e1e1e; --line:#2a2a2a; --text:#e8e8e8; --muted:#9a9a9a; --accent:#f39c12; --blue:#2980b9; --ok:#2ecc71; --bad:#e74c3c; }
   * { box-sizing:border-box; }
@@ -41,11 +49,11 @@
   <div class="card install">
     <esp-web-install-button manifest="manifest.json">
       <button slot="activate">⚡ Встановити прошивку</button>
-      <div slot="unsupported" class="warn">Цей браузер не вміє працювати з платами.<br>Відкрийте сторінку на <b>комп'ютері</b> в <b>Chrome</b> або <b>Edge</b>.</div>
+      <div slot="unsupported" class="warn">Цей браузер не вміє працювати з платами.<br>Відкрийте сторінку в <b>Chrome</b> або <b>Edge</b> (комп'ютер чи Android) або у <b>Firefox 151+</b> на комп'ютері.<br>iPhone/iPad не підходять.</div>
       <div slot="not-allowed" class="warn">Сторінку треба відкривати за адресою https://…</div>
     </esp-web-install-button>
     <div id="loading" class="note">Завантаження інсталятора…</div>
-    <div class="note">Потрібен комп'ютер з Chrome або Edge і USB-кабель, який передає дані.</div>
+    <div class="note">Підходить: комп'ютер з Chrome, Edge або Firefox 151+, або Android-телефон з Chrome.<br>Потрібен USB-кабель, який передає дані. Для телефону — див. «📱 Встановлення з Android».</div>
   </div>
 
   <div class="card">
@@ -64,12 +72,33 @@
   </div>
 
   <div class="card">
+    <h2>📱 Встановлення з Android</h2>
+    <p style="margin-top:0"><b>Хто керує підключенням:</b> телефон. Він стає «головним» USB-пристроєм (режим <b>USB OTG</b>, host), а плата — підлеглим (device): телефон її живить і сам веде запис. Плату окремо живити не треба.</p>
+    <p><b>Браузер:</b> лише <b>Chrome</b> (або Edge) для Android. Firefox і Samsung Internet на телефоні з платами не працюють. Сторінка звертається до плати через WebUSB — так само, як на комп'ютері, лише вікно вибору пристрою інше.</p>
+    <p><b>Чим під'єднати</b> (один з варіантів):</p>
+    <ul style="margin:0;padding-left:22px">
+      <li>перехідник <b>OTG</b> (USB-C «тато» → USB-A «мама») + звичайний кабель USB-A → USB-C до плати — працює майже завжди;</li>
+      <li>кабель <b>USB-C ↔ USB-C</b> напряму. Кабель має передавати дані (не «лише зарядний»).</li>
+    </ul>
+    <p><b>Кабель USB-C ↔ USB-C — як перевірити:</b> під'єднайте плату до телефону. <b>Світлодіод на платі засвітився</b> — телефон її бачить, можна прошивати. <b>Не світиться</b> — на цій платі немає двох резисторів 5,1 кОм на лініях CC, і телефон «не розуміє», що до нього під'єднали пристрій. Це особливість самої плати, сторінка цього не виправить. Тоді візьміть перехідник OTG (USB-C → USB-A) або кабель USB-A → USB-C з перехідником. Резистори можна й допаяти (CC1 і CC2 — кожен через 5,1 кОм на GND), але це під силу лише тим, хто вміє паяти.</p>
+    <p>Якщо у сповіщенні Android «USB» є пункт <b class="k">USB керує: цей пристрій / під'єднаний пристрій</b> — оберіть <b class="k">Цей пристрій</b> (телефон).</p>
+    <ol style="margin-top:10px">
+      <li>Підключіть плату до телефону. На деяких телефонах (Xiaomi, Realme, OPPO) спершу увімкніть у налаштуваннях пункт <b class="k">OTG</b> (пошук у налаштуваннях: «OTG»).</li>
+      <li>Якщо Android спитає, якою програмою відкрити пристрій, — закрийте це вікно або оберіть <b>Chrome</b>. Режим «Передача файлів / Лише заряджання» тут ні на що не впливає: він для випадку, коли телефон під'єднаний до комп'ютера.</li>
+      <li>Відкрийте цю сторінку в Chrome і натисніть <b class="k">⚡ Встановити прошивку</b>. У вікні оберіть <b class="k">USB JTAG/serial debug unit</b> → <b class="k">Підключитися</b>. Далі — так само, як у кроках 3–7 вище.</li>
+      <li>Під час запису не вимикайте екран і не перемикайтеся на інші програми — інакше Chrome призупинить сторінку і запис обірветься (тоді просто почніть знову).</li>
+    </ol>
+    <div class="note">Пристрій не з'являється у списку: інший кабель (з передачею даних) або перехідник OTG замість кабелю USB-C ↔ USB-C, увімкніть OTG, оновіть Chrome, спробуйте режим прошивки вручну (кнопка BOOT, нижче).</div>
+  </div>
+
+  <div class="card">
     <h2>🔌 Якщо плата не підключається</h2>
     <ol>
       <li>Закрийте Arduino IDE та інші програми, що можуть тримати порт (монітор порту).</li>
       <li>Спробуйте інший кабель або інший USB-роз'єм комп'ютера.</li>
       <li>Режим прошивки вручну: <b>затисніть кнопку BOOT</b> на платі, під'єднайте кабель (або коротко натисніть RESET), відпустіть BOOT і натисніть «Встановити» ще раз. Після встановлення від'єднайте й знову під'єднайте кабель.</li>
-      <li>Windows не бачить плату — оновіть Chrome/Edge; для ESP32-C3 SuperMini окремі драйвери зазвичай не потрібні.</li>
+      <li>Windows не бачить плату — оновіть Chrome/Edge/Firefox; для ESP32-C3 SuperMini окремі драйвери зазвичай не потрібні.</li>
+      <li>Firefox пише, що браузер не підтримується — оновіть його до версії 151 або новішої (Меню → Довідка → Про Firefox).</li>
     </ol>
   </div>
 
